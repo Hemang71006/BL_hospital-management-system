@@ -1,31 +1,31 @@
-
 package com.example.hms.service;
 
+import com.example.hms.config.JwtService;
 import com.example.hms.dto.RegisterRequest;
 import com.example.hms.dto.RegisterResponse;
 import com.example.hms.entity.Role;
 import com.example.hms.entity.User;
 import com.example.hms.repository.UserRepository;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-
 import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import org.springframework.security.crypto.password.PasswordEncoder;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.*;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * Project Name : Hospital Management System
- * Module       : Authentication Registration Testing
+ * Module       : Authentication - Registration
  * Author       : Hemang
  * Date         : 09-11-2026
  *
@@ -44,6 +44,9 @@ class AuthRegistrationTest {
     @Mock
     private PasswordEncoder passwordEncoder;
 
+    @Mock
+    private JwtService jwtService;
+
     @InjectMocks
     private AuthService authService;
 
@@ -53,14 +56,12 @@ class AuthRegistrationTest {
     @BeforeEach
     void setUp() {
 
-        // Prepare registration request
         registerRequest = new RegisterRequest(
                 "Hemang",
                 "hemang@example.com",
                 "password123"
         );
 
-        // Prepare the user returned by the repository
         savedUser = User.builder()
                 .id(1L)
                 .name("Hemang")
@@ -70,84 +71,65 @@ class AuthRegistrationTest {
                 .build();
     }
 
+    // A new user must be persisted and returned in the response
     @Test
     void shouldRegisterUserSuccessfully() {
 
-        // Mock password encoding
         when(passwordEncoder.encode("password123"))
                 .thenReturn("encoded-password");
-
-        // Mock database save operation
         when(userRepository.save(any(User.class)))
                 .thenReturn(savedUser);
 
-        // Call registration method
-        RegisterResponse response =
-                authService.register(registerRequest);
+        RegisterResponse response = authService.register(registerRequest);
 
-        // Verify response
-        assertThat(response.message())
-                .isEqualTo("User registered successfully");
-
+        assertThat(response.message()).isEqualTo("Registration successful");
         assertThat(response.userId()).isEqualTo(1L);
         assertThat(response.name()).isEqualTo("Hemang");
         assertThat(response.email()).isEqualTo("hemang@example.com");
-        assertThat(response.role()).isEqualTo("USER");
+        assertThat(response.role()).isEqualTo(Role.USER);
 
-        // Verify repository save was called
         verify(userRepository).save(any(User.class));
     }
 
+    // The plain-text password must never be stored
     @Test
     void shouldEncodePasswordBeforeSavingUser() {
 
-        // Mock password encoding
         when(passwordEncoder.encode("password123"))
                 .thenReturn("encoded-password");
-
         when(userRepository.save(any(User.class)))
                 .thenReturn(savedUser);
 
-        // Capture the user passed to repository
-        ArgumentCaptor<User> userCaptor =
-                ArgumentCaptor.forClass(User.class);
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
 
-        // Register user
         authService.register(registerRequest);
 
         verify(userRepository).save(userCaptor.capture());
 
-        // Verify encoded password was saved
-        User capturedUser = userCaptor.getValue();
-
-        assertThat(capturedUser.getPassword())
+        assertThat(userCaptor.getValue().getPassword())
                 .isEqualTo("encoded-password");
-
         verify(passwordEncoder).encode("password123");
     }
 
+    // New accounts must receive the default USER role
     @Test
     void shouldAssignDefaultUserRole() {
 
         when(passwordEncoder.encode("password123"))
                 .thenReturn("encoded-password");
-
         when(userRepository.save(any(User.class)))
                 .thenReturn(savedUser);
 
-        // Capture saved user
-        ArgumentCaptor<User> userCaptor =
-                ArgumentCaptor.forClass(User.class);
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
 
         authService.register(registerRequest);
 
         verify(userRepository).save(userCaptor.capture());
 
-        // Verify default role
-        assertThat(userCaptor.getValue().getRole())
-                .isEqualTo(Role.USER);
+        assertThat(userCaptor.getValue().getRole()).isEqualTo(Role.USER);
     }
 
+    // Name and email must be normalized before saving
     @Test
     void shouldNormalizeEmailBeforeSaving() {
 
@@ -159,34 +141,28 @@ class AuthRegistrationTest {
 
         when(passwordEncoder.encode("password123"))
                 .thenReturn("encoded-password");
-
         when(userRepository.save(any(User.class)))
                 .thenReturn(savedUser);
 
-        ArgumentCaptor<User> userCaptor =
-                ArgumentCaptor.forClass(User.class);
+        ArgumentCaptor<User> userCaptor = ArgumentCaptor.forClass(User.class);
 
-        // Register user with spaces and uppercase email
         authService.register(request);
 
         verify(userRepository).save(userCaptor.capture());
 
         User capturedUser = userCaptor.getValue();
 
-        // Verify name and email normalization
         assertThat(capturedUser.getName()).isEqualTo("Hemang");
-        assertThat(capturedUser.getEmail())
-                .isEqualTo("hemang@example.com");
+        assertThat(capturedUser.getEmail()).isEqualTo("hemang@example.com");
     }
 
+    // An already registered email must be rejected
     @Test
     void shouldRejectDuplicateEmail() {
 
-        // Mock existing email
         when(userRepository.existsByEmail("hemang@example.com"))
                 .thenReturn(true);
 
-        // Verify registration is rejected
         IllegalArgumentException exception = assertThrows(
                 IllegalArgumentException.class,
                 () -> authService.register(registerRequest)
@@ -195,30 +171,25 @@ class AuthRegistrationTest {
         assertThat(exception.getMessage())
                 .isEqualTo("Email is already registered");
 
-        // Verify user is not saved and password is not encoded
         verify(userRepository, never()).save(any(User.class));
         verify(passwordEncoder, never()).encode(anyString());
     }
 
+    // Every response field must be populated correctly
     @Test
     void shouldReturnCorrectRegistrationResponse() {
 
         when(passwordEncoder.encode("password123"))
                 .thenReturn("encoded-password");
-
         when(userRepository.save(any(User.class)))
                 .thenReturn(savedUser);
 
-        RegisterResponse response =
-                authService.register(registerRequest);
+        RegisterResponse response = authService.register(registerRequest);
 
-        // Verify every response field
-        assertThat(response.message())
-                .isEqualTo("User registered successfully");
-
+        assertThat(response.message()).isEqualTo("Registration successful");
         assertThat(response.userId()).isEqualTo(1L);
         assertThat(response.name()).isEqualTo("Hemang");
         assertThat(response.email()).isEqualTo("hemang@example.com");
-        assertThat(response.role()).isEqualTo("USER");
+        assertThat(response.role()).isEqualTo(Role.USER);
     }
 }
