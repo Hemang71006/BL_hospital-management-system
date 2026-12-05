@@ -1,18 +1,14 @@
-
 package com.example.hms.service;
 
 import com.example.hms.entity.Role;
 import com.example.hms.entity.User;
 import com.example.hms.repository.UserRepository;
-
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-
-import org.mockito.Mock;
 import org.mockito.InjectMocks;
+import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 
@@ -20,17 +16,18 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.mockito.Mockito.*;
+import static org.mockito.Mockito.when;
 
 /**
  * Project Name : Hospital Management System
- * Module       : Custom User Details Service Testing
+ * Module       : JWT Security
  * Author       : Hemang
  * Date         : 09-11-2026
  *
  * Description:
  * Tests loading registered users for Spring Security.
- * Verifies username, password, role and missing-user handling.
+ * Verifies username, password, role mapping, account flags
+ * and missing-user handling.
  */
 
 @ExtendWith(MockitoExtension.class)
@@ -47,7 +44,6 @@ class CustomUserDetailsServiceTest {
     @BeforeEach
     void setUp() {
 
-        // Prepare an existing database user
         existingUser = User.builder()
                 .id(1L)
                 .name("Hemang")
@@ -57,25 +53,22 @@ class CustomUserDetailsServiceTest {
                 .build();
     }
 
+    // An existing user must be loaded successfully
     @Test
     void shouldLoadExistingUserSuccessfully() {
 
-        // Mock repository lookup
         when(userRepository.findByEmail("hemang@example.com"))
                 .thenReturn(Optional.of(existingUser));
 
-        // Load user details
         UserDetails userDetails =
-                userDetailsService.loadUserByUsername(
-                        "hemang@example.com"
-                );
+                userDetailsService.loadUserByUsername("hemang@example.com");
 
-        // Verify user details are returned
         assertThat(userDetails).isNotNull();
         assertThat(userDetails.getUsername())
                 .isEqualTo("hemang@example.com");
     }
 
+    // The email address must be used as the Spring Security username
     @Test
     void shouldReturnCorrectUsername() {
 
@@ -83,15 +76,13 @@ class CustomUserDetailsServiceTest {
                 .thenReturn(Optional.of(existingUser));
 
         UserDetails userDetails =
-                userDetailsService.loadUserByUsername(
-                        "hemang@example.com"
-                );
+                userDetailsService.loadUserByUsername("hemang@example.com");
 
-        // Verify email is used as username
         assertThat(userDetails.getUsername())
                 .isEqualTo(existingUser.getEmail());
     }
 
+    // The encoded password and role must be carried into user details
     @Test
     void shouldReturnCorrectPasswordAndRole() {
 
@@ -99,36 +90,66 @@ class CustomUserDetailsServiceTest {
                 .thenReturn(Optional.of(existingUser));
 
         UserDetails userDetails =
-                userDetailsService.loadUserByUsername(
-                        "hemang@example.com"
-                );
+                userDetailsService.loadUserByUsername("hemang@example.com");
 
-        // Verify encoded password
         assertThat(userDetails.getPassword())
                 .isEqualTo("encoded-password");
-
-        // Verify assigned role
         assertThat(userDetails.getAuthorities())
                 .extracting("authority")
                 .containsExactly("ROLE_USER");
     }
 
+    // Admin users must receive the ROLE_ADMIN authority
+    @Test
+    void shouldMapAdminRoleToRoleAdmin() {
+
+        User admin = User.builder()
+                .id(2L)
+                .name("Admin")
+                .email("admin@example.com")
+                .password("encoded-admin-password")
+                .role(Role.ADMIN)
+                .build();
+
+        when(userRepository.findByEmail("admin@example.com"))
+                .thenReturn(Optional.of(admin));
+
+        UserDetails userDetails =
+                userDetailsService.loadUserByUsername("admin@example.com");
+
+        assertThat(userDetails.getAuthorities())
+                .extracting("authority")
+                .containsExactly("ROLE_ADMIN");
+    }
+
+    // Loaded accounts must be enabled and non-expired
+    @Test
+    void shouldReturnEnabledAccountFlags() {
+
+        when(userRepository.findByEmail("hemang@example.com"))
+                .thenReturn(Optional.of(existingUser));
+
+        UserDetails userDetails =
+                userDetailsService.loadUserByUsername("hemang@example.com");
+
+        assertThat(userDetails.isEnabled()).isTrue();
+        assertThat(userDetails.isAccountNonExpired()).isTrue();
+        assertThat(userDetails.isAccountNonLocked()).isTrue();
+        assertThat(userDetails.isCredentialsNonExpired()).isTrue();
+    }
+
+    // Unknown emails must raise UsernameNotFoundException
     @Test
     void shouldThrowExceptionWhenUserDoesNotExist() {
 
-        // Mock missing user
         when(userRepository.findByEmail("unknown@example.com"))
                 .thenReturn(Optional.empty());
 
-        // Verify exception
         UsernameNotFoundException exception = assertThrows(
                 UsernameNotFoundException.class,
-                () -> userDetailsService.loadUserByUsername(
-                        "unknown@example.com"
-                )
+                () -> userDetailsService.loadUserByUsername("unknown@example.com")
         );
 
-        assertThat(exception.getMessage())
-                .isEqualTo("User not found");
+        assertThat(exception.getMessage()).isEqualTo("User not found");
     }
 }

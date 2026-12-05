@@ -1,7 +1,7 @@
-
 package com.example.hms.config;
 
 import io.jsonwebtoken.ExpiredJwtException;
+import io.jsonwebtoken.JwtException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.userdetails.User;
@@ -16,115 +16,133 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Project Name : Hospital Management System
- * Module       : JWT Service Testing
+ * Module       : JWT Security
  * Author       : Hemang
  * Date         : 09-11-2026
  *
  * Description:
- * Tests JWT token generation, username extraction,
- * token validation and expiration handling.
+ * Tests JWT token generation, username extraction, signature
+ * validation, expiration handling and malformed token rejection.
  */
 
 class JwtServiceTest {
 
-    private JwtService jwtService;
+    private static final String SECRET = encodeSecret(
+            "01234567890123456789012345678901"
+    );
 
-    private static final String SECRET =
-            Base64.getEncoder().encodeToString(
-                    "01234567890123456789012345678901"
-                            .getBytes(StandardCharsets.UTF_8)
-            );
+    private static final String OTHER_SECRET = encodeSecret(
+            "abcdefghijklmnopqrstuvwxyz123456"
+    );
+
+    private JwtService jwtService;
 
     @BeforeEach
     void setUp() {
 
-        // Create JWT service object
         jwtService = new JwtService();
 
-        // Inject JWT configuration values
+        // Inject deterministic test configuration
         ReflectionTestUtils.setField(jwtService, "secret", SECRET);
         ReflectionTestUtils.setField(jwtService, "expiration", 60000L);
     }
 
+    // A token must be generated for a valid email
     @Test
     void shouldGenerateJwtToken() {
 
-        // Generate token for registered user
         String token = jwtService.generateToken("hemang@example.com");
 
-        // Verify token is generated
         assertThat(token).isNotNull();
         assertThat(token).isNotEmpty();
+        assertThat(token.split("\\.")).hasSize(3);
     }
 
+    // The subject must be readable from the token
     @Test
     void shouldExtractUsernameFromToken() {
 
-        // Generate JWT token
         String token = jwtService.generateToken("hemang@example.com");
 
-        // Extract email from token
-        String username = jwtService.extractUsername(token);
-
-        // Verify extracted email
-        assertThat(username).isEqualTo("hemang@example.com");
+        assertThat(jwtService.extractUsername(token))
+                .isEqualTo("hemang@example.com");
     }
 
+    // A valid token must match the same user
     @Test
     void shouldAcceptValidTokenForCorrectUser() {
 
-        // Generate token
         String token = jwtService.generateToken("hemang@example.com");
 
-        // Prepare matching user details
-        UserDetails userDetails = User.withUsername("hemang@example.com")
-                .password("encoded-password")
-                .roles("USER")
-                .build();
-
-        // Validate token
-        boolean result = jwtService.isTokenValid(token, userDetails);
-
-        assertThat(result).isTrue();
+        assertThat(jwtService.isTokenValid(token, userDetails("hemang@example.com")))
+                .isTrue();
     }
 
+    // A token must not be valid for a different user
     @Test
     void shouldRejectTokenForDifferentUser() {
 
-        // Generate token for one user
         String token = jwtService.generateToken("hemang@example.com");
 
-        // Prepare different user details
-        UserDetails userDetails = User.withUsername("other@example.com")
-                .password("encoded-password")
-                .roles("USER")
-                .build();
-
-        // Validate token against different user
-        boolean result = jwtService.isTokenValid(token, userDetails);
-
-        assertThat(result).isFalse();
+        assertThat(jwtService.isTokenValid(token, userDetails("other@example.com")))
+                .isFalse();
     }
 
+    // Expired tokens must be rejected while parsing
     @Test
     void shouldRejectExpiredToken() {
 
-        // Configure an already expired token
         ReflectionTestUtils.setField(jwtService, "expiration", -1000L);
 
-        // Generate expired token
         String token = jwtService.generateToken("hemang@example.com");
 
-        // Prepare matching user details
-        UserDetails userDetails = User.withUsername("hemang@example.com")
+        assertThrows(
+                ExpiredJwtException.class,
+                () -> jwtService.isTokenValid(
+                        token, userDetails("hemang@example.com"))
+        );
+    }
+
+    // Malformed token strings must be rejected
+    @Test
+    void shouldRejectMalformedToken() {
+
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.extractUsername("not-a-valid-jwt")
+        );
+    }
+
+    // Tokens signed with another secret must fail signature validation
+    @Test
+    void shouldRejectTokenSignedWithDifferentSecret() {
+
+        JwtService otherService = new JwtService();
+        ReflectionTestUtils.setField(otherService, "secret", OTHER_SECRET);
+        ReflectionTestUtils.setField(otherService, "expiration", 60000L);
+
+        String foreignToken = otherService.generateToken("hemang@example.com");
+
+        assertThrows(
+                JwtException.class,
+                () -> jwtService.extractUsername(foreignToken)
+        );
+    }
+
+    // Build matching Spring Security user details
+    private UserDetails userDetails(String email) {
+
+        return User.withUsername(email)
                 .password("encoded-password")
                 .roles("USER")
                 .build();
+    }
 
-        // Expired tokens are rejected during JWT parsing
-        assertThrows(
-                ExpiredJwtException.class,
-                () -> jwtService.isTokenValid(token, userDetails)
+    // Base64-encode a secret so it matches the application configuration
+    private static String encodeSecret(String secret) {
+
+        return Base64.getEncoder().encodeToString(
+                secret.getBytes(StandardCharsets.UTF_8)
         );
     }
 }

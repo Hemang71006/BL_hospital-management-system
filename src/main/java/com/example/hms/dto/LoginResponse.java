@@ -4,7 +4,7 @@ import com.example.hms.entity.Role;
 
 /**
  * Project Name : Hospital Management System
- * Module       : Authentication DTO
+ * Module       : Authentication - Login Response
  * Author       : Hemang
  * Date         : 09-11-2026
  *
@@ -13,11 +13,24 @@ import com.example.hms.entity.Role;
  */
 
 public record LoginResponse(
+
+        // Login success message
         String message,
+
+        // Logged-in user's ID
         Long userId,
+
+        // Logged-in user's name
         String name,
+
+        // Logged-in user's email
         String email,
+
+        // Logged-in user's role
         Role role,
+
+        // JWT token used for later authenticated requests
         String token
+
 ) {
 }

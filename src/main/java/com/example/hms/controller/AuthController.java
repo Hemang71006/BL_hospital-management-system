@@ -19,7 +19,7 @@ import com.example.hms.dto.LoginResponse;
  *
  * Description:
  * Exposes REST endpoints for user authentication.
- * Handles incoming registration requests.
+ * Handles incoming registration and login requests.
  */
 
 @RestController

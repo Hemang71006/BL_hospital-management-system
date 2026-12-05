@@ -78,6 +78,13 @@
 			<scope>test</scope>
 		</dependency>
 
+		<!-- In-memory database so tests never require a live MySQL server -->
+		<dependency>
+			<groupId>com.h2database</groupId>
+			<artifactId>h2</artifactId>
+			<scope>test</scope>
+		</dependency>
+
 		<!-- JWT API -->
 		<dependency>
 			<groupId>io.jsonwebtoken</groupId>
