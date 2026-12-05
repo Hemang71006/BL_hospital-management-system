@@ -18,8 +18,8 @@ import com.example.hms.dto.LoginResponse;
  * Date         : 09-11-2026
  *
  * Description:
- * Handles user registration business logic.
- * Encrypts passwords and saves new users in the database.
+ * Handles user registration and login business logic.
+ * Encrypts passwords, verifies credentials and saves new users.
  */
 
 @Service
