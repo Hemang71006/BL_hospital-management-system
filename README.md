@@ -41,8 +41,9 @@ The main objectives of this project are:
 | Spring Data JPA | Database operations |
 | Hibernate | ORM implementation |
 | MySQL 8 | Relational database |
+| H2 (test scope) | In-memory database for automated tests |
 | Lombok | Reducing boilerplate code |
-| Maven 3.10.0 | Dependency and build management |
+| Maven 3.10.0 (with Maven Wrapper) | Dependency and build management |
 | Jakarta Validation | Request data validation |
 | JUnit 5 | Unit testing |
 | Mockito | Mocking dependencies during testing |
@@ -144,25 +145,44 @@ hospital-management-system/
 │   │       └── application.properties
 │   │
 │   └── test/
-│       └── java/com/example/hms/
-│           │
-│           ├── config/
-│           │   ├── JwtAuthenticationFilterTest.java
-│           │   ├── JwtServiceTest.java
-│           │   ├── PasswordConfigTest.java
-│           │   └── SecurityConfigTest.java
-│           │
-│           ├── repository/
-│           │   ├── PatientRepositoryTest.java
-│           │   └── UserRepositoryTest.java
-│           │
-│           ├── service/
-│           │   ├── AuthLoginTest.java
-│           │   ├── AuthRegistrationTest.java
-│           │   ├── CustomUserDetailsServiceTest.java
-│           │   └── PatientServiceTest.java
-│           │
-│           └── HospitalManagementSystemApplicationTests.java
+│       ├── java/com/example/hms/
+│       │   │
+│       │   ├── config/
+│       │   │   ├── JwtAuthenticationFilterTest.java
+│       │   │   ├── JwtServiceTest.java
+│       │   │   ├── PasswordConfigTest.java
+│       │   │   └── SecurityConfigTest.java
+│       │   │
+│       │   ├── controller/
+│       │   │   ├── AuthControllerTest.java
+│       │   │   └── PatientControllerTest.java
+│       │   │
+│       │   ├── dto/
+│       │   │   ├── LoginRequestTest.java
+│       │   │   ├── LoginResponseTest.java
+│       │   │   ├── PatientDtoTest.java
+│       │   │   ├── RegisterRequestTest.java
+│       │   │   └── RegisterResponseTest.java
+│       │   │
+│       │   ├── entity/
+│       │   │   ├── PatientTest.java
+│       │   │   ├── RoleTest.java
+│       │   │   └── UserTest.java
+│       │   │
+│       │   ├── repository/
+│       │   │   ├── PatientRepositoryTest.java
+│       │   │   └── UserRepositoryTest.java
+│       │   │
+│       │   ├── service/
+│       │   │   ├── AuthLoginTest.java
+│       │   │   ├── AuthRegistrationTest.java
+│       │   │   ├── CustomUserDetailsServiceTest.java
+│       │   │   └── PatientServiceTest.java
+│       │   │
+│       │   └── HospitalManagementSystemApplicationTests.java
+│       │
+│       └── resources/
+│           └── application.properties
 │
 ├── pom.xml
 ├── mvnw
@@ -373,14 +393,26 @@ Do not publish their actual values.
 
 ### Step 6: Build the Project
 
+Using the bundled Maven Wrapper:
+
 ```bash
-mvn clean install
+# Windows
+mvnw.cmd clean install
+
+# macOS / Linux
+./mvnw clean install
 ```
+
+If Maven is installed globally, `mvn clean install` works as well.
 
 ### Step 7: Run the Application
 
 ```bash
-mvn spring-boot:run
+# Windows
+mvnw.cmd spring-boot:run
+
+# macOS / Linux
+./mvnw spring-boot:run
 ```
 
 The application starts at:
@@ -641,17 +673,26 @@ The application follows a layered architecture.
 
 ## 14. Testing and Verification
 
-The project includes automated tests using JUnit 5, Mockito and AssertJ.
+The project includes 145 automated tests written with JUnit 5, Mockito and AssertJ.
 
 Tests are organized according to the application packages.
+
+Tests that need a database run against an in-memory H2 database configured in `src/test/resources/application.properties`. The H2 database uses MySQL compatibility mode and is created and dropped automatically, so the test suite never requires a live MySQL server or environment variables.
 
 ### 14.1 Application Context Testing
 
 **HospitalManagementSystemApplicationTests.java**
 
 - Verifies that the Spring Boot application context loads successfully.
+- Verifies that the production `application.properties` file exists.
+- Verifies the production datasource points at the MySQL database and driver.
+- Verifies the JPA schema and SQL logging settings.
+- Verifies the application name and HTTP port are configured.
+- Verifies the running datasource hands out a usable connection.
 
 ### 14.2 Repository Testing
+
+Repository tests use `@SpringBootTest` with `@Transactional` and the H2 test database.
 
 **UserRepositoryTest.java**
 
@@ -660,6 +701,9 @@ Tests user database operations:
 - Save and retrieve a user by email.
 - Check whether an email exists.
 - Verify behavior when an email does not exist.
+- Verify that a saved user receives a generated ID.
+- Update a user's role.
+- Enforce the unique email constraint.
 
 **PatientRepositoryTest.java**
 
@@ -667,10 +711,61 @@ Tests patient database operations:
 
 - Save a patient.
 - Find a patient by ID.
+- Retrieve all patients.
 - Update patient information.
 - Delete a patient.
+- Verify behavior when a patient does not exist.
 
-### 14.3 Patient Service Testing
+### 14.3 Controller Testing
+
+Controller tests use a standalone MockMvc setup with real bean validation.
+
+**AuthControllerTest.java**
+
+Tests the authentication endpoints:
+
+- Successful registration returns `201 Created`.
+- Registration request validation for name, email and password.
+- Successful login returns `200 OK` with the JWT token.
+- Login request validation.
+- Service errors are propagated correctly.
+
+**PatientControllerTest.java**
+
+Tests the patient endpoints:
+
+- Create, read, update and delete operations.
+- Request validation for patient fields.
+- Correct HTTP status codes and response bodies.
+- Empty patient lists and missing patient handling.
+
+### 14.4 DTO and Entity Testing
+
+**LoginRequestTest.java / RegisterRequestTest.java / PatientDtoTest.java**
+
+Test bean-validation rules:
+
+- Required name, email, password and patient fields.
+- Email format.
+- Password length of at least eight characters.
+- Name and phone number length limits.
+- Patient age range from 0 to 120.
+
+**LoginResponseTest.java / RegisterResponseTest.java**
+
+Test response record contracts:
+
+- Field accessors.
+- `Role` enum type.
+- JWT token exposure on login.
+- Equality and hash code.
+- Passwords are never exposed.
+
+**PatientTest.java / UserTest.java / RoleTest.java**
+
+Test entity builders, getters, setters and role values.
+
+### 14.5 Patient Service Testing
 
 **PatientServiceTest.java**
 
@@ -683,7 +778,7 @@ Tests patient business logic:
 - Delete a patient.
 - Handle missing patient records during retrieval, updating and deletion.
 
-### 14.4 Authentication Testing
+### 14.6 Authentication Testing
 
 **AuthRegistrationTest.java**
 
@@ -705,9 +800,10 @@ Tests user login:
 - Rejection of incorrect passwords.
 - Rejection of unknown email addresses.
 - Email normalization.
+- JWT token generation for authenticated users.
 - Login response details.
 
-### 14.5 JWT and Security Testing
+### 14.7 JWT and Security Testing
 
 **JwtServiceTest.java**
 
@@ -718,6 +814,8 @@ Tests JWT functionality:
 - Validation of a valid token.
 - Rejection of a token for a different user.
 - Expired token handling.
+- Malformed token rejection.
+- Tokens signed with a different secret are rejected.
 
 **JwtAuthenticationFilterTest.java**
 
@@ -728,6 +826,7 @@ Tests JWT authentication filter behavior:
 - Authentication using a valid token.
 - Handling of an invalid token.
 - Preservation of existing authentication.
+- Malformed tokens and missing users do not break the filter chain.
 
 **CustomUserDetailsServiceTest.java**
 
@@ -736,6 +835,8 @@ Tests user loading for Spring Security:
 - Loading an existing user.
 - Verifying the username.
 - Verifying the password and role.
+- Mapping ADMIN and USER roles.
+- Verifying account flags.
 - Handling a user that does not exist.
 
 **PasswordConfigTest.java**
@@ -749,9 +850,18 @@ Tests password configuration:
 
 **SecurityConfigTest.java**
 
-Contains a basic configuration object-creation test.
+Integration tests for the security filter chain:
 
-### 14.6 Running Tests
+- Protected patient endpoints reject anonymous requests.
+- Malformed or invalid bearer tokens are rejected.
+- Authenticated users can read and create patients.
+- Registration and login remain publicly accessible.
+- A real JWT produced by login authenticates protected requests.
+- Invalid registration payloads fail validation instead of authentication.
+
+### 14.8 Running Tests
+
+The examples below use a globally installed Maven. On Windows, replace `mvn` with `mvnw.cmd`; on macOS or Linux, replace it with `./mvnw`.
 
 Run all tests using:
 
@@ -786,12 +896,12 @@ develop
 Feature branches:
 
 ```text
-feature/database-configuration
-feature/entity-repository
-feature/patient-crud
-feature/auth-registration
-feature/auth-login
-feature/jwt-security
+feature/01-database-configuration
+feature/02-entity-repository
+feature/03-patient-crud
+feature/04-auth-registration
+feature/05-auth-login
+feature/06-jwt-security
 ```
 
 Each feature was developed and tested independently before being merged into `develop`.
